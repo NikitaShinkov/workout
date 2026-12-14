@@ -1674,14 +1674,10 @@ function renderScheduleColumn(state, category) {
       intervalInput,
       el('span', { class: 'toolbar-label', text: 'день,' }),
       // Unchecked unless the category says so: weekends are left out.
-      renderCheckbox('включая выходные,', category.includeWeekends === true, (checked) =>
+      // No end date: the rotation starts again from the first complex.
+      renderCheckbox('включая выходные', category.includeWeekends === true, (checked) =>
         setCategoryField('includeWeekends', checked)
-      ),
-      // The end date falls out of the schedule: the last complex still in it.
-      el('span', {
-        class: 'toolbar-label',
-        text: 'по ' + (schedule.end ? formatDate(schedule.end) : '—'),
-      })
+      )
     ),
     renderComplexList(state, category, schedule)
   );

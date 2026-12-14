@@ -21,6 +21,7 @@ import {
 import {
   addDays,
   buildCalendar,
+  CALENDAR_AHEAD_DAYS,
   formatDate,
   pointerIndex,
   startOfDay,
@@ -41,12 +42,21 @@ import {
 // shows its first category. Transient - a reload starts over.
 let openCategoryByDay = new Map();
 
+// How far past today the calendar reaches. The rotation never ends, so the
+// list grows by CALENDAR_AHEAD_DAYS whenever it is scrolled near its bottom -
+// there is always more below. Starts over on every mount.
+let aheadDays = CALENDAR_AHEAD_DAYS;
+// Within this many pixels of the bottom, the next stretch is added.
+const EXTEND_WITHIN_PX = 400;
+const MAX_AHEAD_DAYS = 730;
+
 let root = null;
 let onNavigate = null;
 
 export function mountCalendarPage(container, navigate) {
   root = container;
   onNavigate = navigate;
+  aheadDays = CALENDAR_AHEAD_DAYS;
 
   const unsubscribe = subscribe(render);
   render();
@@ -63,7 +73,7 @@ export function mountCalendarPage(container, navigate) {
 
 function render() {
   const state = getState();
-  const days = buildCalendar(state);
+  const days = buildCalendar(state, new Date(), aheadDays);
 
   // The rows about to be thrown away may have animations still running.
   stopAllRowAnimations();
@@ -78,6 +88,27 @@ function render() {
 
   const restored = root.querySelector('.complex-list');
   if (restored && scrollTop) restored.scrollTop = scrollTop;
+  if (restored) restored.addEventListener('scroll', onListScroll, { passive: true });
+  // A sparse schedule (a long interval) may not fill the list at all, and a
+  // list that cannot scroll never says it reached its bottom - so keep
+  // reaching until it overflows, up to two years ahead.
+  if (restored && restored.scrollHeight - restored.clientHeight < EXTEND_WITHIN_PX
+      && aheadDays < MAX_AHEAD_DAYS) {
+    aheadDays += CALENDAR_AHEAD_DAYS;
+    setTimeout(() => { if (root) render(); }, 0);
+  }
+}
+
+// Near the bottom, reach further. Deferred, and never mid-drag: a render
+// replaces the list the scroll event came from, and the node a Date_pointer
+// drag is living on (gotchas 9 and 15).
+function onListScroll(event) {
+  const list = event.currentTarget;
+  if (list.scrollTop + list.clientHeight < list.scrollHeight - EXTEND_WITHIN_PX) return;
+  if (document.querySelector('.date-pointer--dragging')) return;
+  list.removeEventListener('scroll', onListScroll);
+  aheadDays += CALENDAR_AHEAD_DAYS;
+  setTimeout(() => { if (root) render(); }, 0);
 }
 
 // The page selector, the categories, and the two icon buttons under them -

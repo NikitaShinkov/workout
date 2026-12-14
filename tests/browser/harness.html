@@ -12,6 +12,31 @@
 </head>
 <body>
   <div id="app"></div>
+  <script>
+    // &today=MM-DD pins "today" to that day of the current year, for every
+    // `new Date()` and `Date.now()` the page makes. The rotation is endless,
+    // so a schedule shows its CURRENT cycle - and the default start, 3 сен, is
+    // only still the first cycle on a day before it. The clock keeps running
+    // from there (only the date is moved), so timers and durations are
+    // unaffected. A classic script, so it runs before any module is evaluated.
+    (() => {
+      const pin = /^(\d{2})-(\d{2})$/.exec(new URLSearchParams(location.search).get('today') || '');
+      if (!pin) return;
+      const Real = Date;
+      const real = new Real();
+      const target = new Real(real.getFullYear(), Number(pin[1]) - 1, Number(pin[2]),
+        real.getHours(), real.getMinutes(), real.getSeconds(), real.getMilliseconds());
+      const offset = target.getTime() - real.getTime();
+      class PinnedDate extends Real {
+        constructor(...args) {
+          if (args.length === 0) super(Real.now() + offset);
+          else super(...args);
+        }
+        static now() { return Real.now() + offset; }
+      }
+      globalThis.Date = PinnedDate;
+    })();
+  </script>
   <script type="module">
     // Seeded page for the browser suites: it puts the app into a known state
     // without going through the system file picker.
@@ -30,6 +55,9 @@
     //                    the day after - has something to show
     //   &start=-N        start every category N days ago instead, so the
     //                    Date_pointer sits in front of complex N
+    //   &today=MM-DD     pin today to that day of this year (see the script
+    //                    above), e.g. 09-01 so the default 3 сен start is
+    //                    still ahead and the list shows the first cycle
     //   &weekends=off    leave weekends out, as the app does by default; without
     //                    it every category includes them, so dates run on
     //                    calendar days the way the suites count them

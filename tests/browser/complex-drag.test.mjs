@@ -29,8 +29,8 @@ page.on('pageerror', (e) => errs.push(String(e.message)));
 page.on('console', (m) => { if (m.type() === 'error') errs.push('console: ' + m.text()); });
 
 await page.setViewport({ width: 1500, height: 800, deviceScaleFactor: 2 });
-await page.goto(harness('seed=exercises'), { waitUntil: 'domcontentloaded' });
-await page.goto(harness('seed=exercises'), { waitUntil: 'networkidle2' });
+await page.goto(harness('seed=exercises&today=09-01'), { waitUntil: 'domcontentloaded' });
+await page.goto(harness('seed=exercises&today=09-01'), { waitUntil: 'networkidle2' });
 await page.waitForSelector('.exercise-row');
 await new Promise((r) => setTimeout(r, 700));
 await page.setDragInterception(true);

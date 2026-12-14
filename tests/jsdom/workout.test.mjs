@@ -85,6 +85,9 @@ setActiveCategory(second);
 setCategoryField('scheduleStartDate', formatDate(startOfDay()));
 // Calendar days: these fixtures count today, tomorrow and the day after.
 setCategoryField('includeWeekends', true);
+// The rotation never ends, so a one-complex category comes round on its next
+// slot: an interval of 3 keeps it off tomorrow and the day after.
+setCategoryField('intervalDays', 3);
 addExercise(createExercise({ name: 'Второй категории', images: [blob], equipment: ['wall'] }));
 createComplexFromExercises(activeCategory().exercises.map((e) => e.id), 0);  // today
 setActiveCategory(first);
@@ -127,8 +130,14 @@ updateExercise(ids[0], { lastDurationSec: 120 });
 const offId = getState().categories[first].complexes[2].id;
 setComplexEnabled(offId, false);
 check('switching a complex off takes it off the workout page too',
-  buildWorkoutDays(getState())[2].cards.length === 0,
-  buildWorkoutDays(getState())[2].cards.length);
+  buildWorkoutDays(getState())[2].cards.every((c) => c.id !== offId),
+  buildWorkoutDays(getState())[2].cards.map((c) => c.id).join(','));
+// ... and with two complexes left the rotation starts over: the day after
+// tomorrow is the first complex again.
+check('ONCE EVERY COMPLEX HAS HAD ITS DAY, THE FIRST COMES ROUND AGAIN',
+  buildWorkoutDays(getState())[2].cards.length === 1
+    && buildWorkoutDays(getState())[2].cards[0].exercises.length === 2,
+  buildWorkoutDays(getState())[2].cards.map((c) => c.exercises.length).join(','));
 setComplexEnabled(offId, true);
 
 check('plural: 1 / 2 / 5', plural(1, 'a', 'b', 'c') === 'a' && plural(2, 'a', 'b', 'c') === 'b'
@@ -330,12 +339,15 @@ check('the day after tomorrow works the same way',
   $('.workout-complex__equipment').textContent);
 
 // --- an empty day ---
-setComplexEnabled(getState().categories[first].complexes[2].id, false);
+// The rotation fills every slot, so a day is empty only between slots: the
+// first category out of the schedule leaves the day after tomorrow to the
+// second, whose interval of 3 does not reach it.
+setCategoryField('scheduleEnabled', false);
 check('a day with nothing on it says so',
   cards().length === 0 && Boolean($('.workout-complex__empty')));
 check('and the preview says there is nothing to show',
   Boolean($('.workout-preview__empty')) && segments().length === 0);
-setComplexEnabled(getState().categories[first].complexes[2].id, true);
+setCategoryField('scheduleEnabled', true);
 
 // --- header navigation ---
 $$('.header .category-list .menu-button')[3].dispatchEvent(

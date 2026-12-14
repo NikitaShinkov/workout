@@ -28,8 +28,8 @@ page.on('pageerror', (e) => errs.push(String(e.message)));
 page.on('console', (m) => { if (m.type() === 'error') errs.push('console: ' + m.text()); });
 
 await page.setViewport({ width: 1500, height: 800, deviceScaleFactor: 2 });
-await page.goto(harness('seed=exercises'), { waitUntil: 'domcontentloaded' });
-await page.goto(harness('seed=exercises&complexes=2,1,1'), { waitUntil: 'networkidle2' });
+await page.goto(harness('seed=exercises&today=09-01'), { waitUntil: 'domcontentloaded' });
+await page.goto(harness('seed=exercises&complexes=2,1,1&today=09-01'), { waitUntil: 'networkidle2' });
 await page.waitForSelector('.complex');
 await new Promise((r) => setTimeout(r, 700));
 
@@ -294,7 +294,7 @@ check('4: unticking brings everything back',
 // &weekends=off is the app's own default; the rest of this suite runs with
 // weekends included so its dates are plain calendar days. 3 сен is a Thursday.
 
-await page.goto(harness('seed=exercises&complexes=2,1,1&weekends=off&extras'), { waitUntil: 'networkidle2' });
+await page.goto(harness('seed=exercises&complexes=2,1,1&weekends=off&extras&today=09-01'), { waitUntil: 'networkidle2' });
 await page.waitForSelector('.complex');
 await new Promise((r) => setTimeout(r, 400));
 
@@ -324,8 +324,9 @@ let wk = await weekends();
 check('5: the checkbox is in the toolbar', wk.found);
 check('5: styled like the view_options checkboxes', wk.inline && wk.sameBox, JSON.stringify(wk));
 check('5: centred in the toolbar row', wk.centred);
-check('5: the toolbar reads in the agreed order',
-  wk.text === 'Расписание с с интервалом день, включая выходные, по 7 сен', wk.text);
+// No end date: the rotation starts again from the first complex.
+check('5: the toolbar reads in the agreed order, with no end date',
+  wk.text === 'Расписание с с интервалом день, включая выходные', wk.text);
 check('5: unchecked by default', wk.checked === false);
 check('5: and the schedule skips the weekend', wk.dates.join(',') === '3 сен,4 сен,7 сен',
   wk.dates.join(','));
@@ -337,7 +338,7 @@ wk = await weekends();
 check('5: ticking it includes weekends', wk.checked === true);
 check('5: the dates become consecutive', wk.dates.join(',') === '3 сен,4 сен,5 сен',
   wk.dates.join(','));
-check('5: and the end date follows', wk.text.endsWith('по 5 сен'), wk.text);
+check('5: and still no end date', !/ по /.test(wk.text), wk.text);
 check('5: the store has it',
   await page.evaluate(async () => (await import('/js/store.js')).activeCategory().includeWeekends === true));
 await shot('toolbar-weekends-on', '.schedule-toolbar');

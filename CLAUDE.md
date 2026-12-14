@@ -30,7 +30,8 @@ which exercises were got through are written to the log. That was the whole of
 1. **Durable staging for structural writes** — the one real data-loss window
    left. See "The one real weakness left" below; it has a settled design and the
    user's explicit direction on how it should behave.
-2. Cyclic schedule rotation.
+
+Cyclic schedule rotation is built (2026-12-14) — see "Behaviour worth knowing".
 
 ## Working on this app for real
 
@@ -115,7 +116,7 @@ js/dom.js             el() / svg() / clear() - no framework, just these
   `rawUrl()` at display time - the data repo is not the site, so a relative
   `src` would resolve against the page and 404.
 - **Cyclic schedule rotation**: enabled complexes take turns, one every
-  `interval` days, repeating. (Not implemented yet — see Not built.)
+  `interval` days, repeating for ever. There is no end date.
 - **A complex item points at an exercise, it does not copy it.**
   `{id, exerciseId}`, so the same exercise can be scheduled many times, editing
   it once updates every scheduled copy, and the image `Blob`s are stored once
@@ -754,6 +755,28 @@ else.
   dropping on a complex's outer 12px band, on the side block or in the empty
   space below makes a new complex at that boundary. Dragging a whole complex
   always resolves to a boundary, whatever is under the cursor.
+- **The rotation never ends.** Slot N of the schedule belongs to enabled
+  complex `N % count`, so once the last has had its day the first comes round
+  again, and the toolbar no longer shows an end date («по …» is gone). A pass
+  through every enabled complex is a cycle. `buildSchedule()` returns the dates
+  of the **current** cycle — the first whose last complex is today or later —
+  so the schedule page and its Date_pointer always show the pass being worked
+  through, and the pointer can never sit below the last complex.
+  `scheduleOccurrences(category, from, until)` is the endless version, for
+  the calendar and the workout page. `buildCalendar()` is a **window onto it,
+  the same window for every category**: from the earliest day any category's
+  current cycle began, to `aheadDays` past today (`CALENDAR_AHEAD_DAYS`, 60).
+  The first version gave each category its own "previous cycle to two cycles
+  ahead", so categories dropped out of the calendar one by one at different
+  dates and the user read it as the rotation repeating once and stopping. The
+  calendar page adds another 60 days whenever the list is scrolled within
+  400px of its bottom (and keeps adding while a sparse list cannot scroll at
+  all, up to two years), so it never shows an end. `browser/calendar`
+  section 3b. The stored start
+  date is never rewritten by the rotation; `startDatesForCalendarPointer()`
+  counts absolute slots across cycles, so a drag that moves nothing writes
+  nothing. Done-ness is still read per item per DATE, so each pass starts
+  fresh.
 - Complexes take schedule slots in list order, and only if their Switch is on.
   Switching one off shifts every later complex a slot earlier rather than
   leaving a hole (`19 сен, —, 20 сен`). Dates are computed over the whole list,
@@ -927,10 +950,9 @@ else.
 
 ## Not built yet, by design
 
-**Cyclic schedule rotation** is the only feature left of the original brief.
-
-And the durability gap above — that one is a known weakness rather than a
-deliberate omission, and it is the next thing to do.
+Every feature of the original brief is built. The durability gap above is a
+known weakness rather than a deliberate omission, and it is the next thing to
+do.
 
 Two smaller things the exercise page leaves open, neither of which the brief
 asks for:
@@ -1061,6 +1083,11 @@ covers behaviour that is easy to break silently.
   page cannot be reached by naming it; it needs `&start=today` with it.
   It also calls `resetExerciseState()`, because a session is module state that
   reloading the harness does not by itself clear.
+  `&today=MM-DD` pins the page's clock to that day of the current year (a
+  `Date` subclass installed by a classic script before any module runs; only
+  the date moves, time keeps flowing). The rotation shows the CURRENT cycle,
+  so a suite that reads the default 3 сен schedule as "3, 4, 5 сен" needs
+  `&today=09-01`, or it would see whatever cycle the real date falls in.
 - Screenshots land in `tests/.out/` (gitignored) — read them when a layout
   assertion looks suspicious.
 

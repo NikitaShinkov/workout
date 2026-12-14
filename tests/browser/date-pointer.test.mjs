@@ -67,14 +67,16 @@ async function pickUpAndMove(toY) {
 // 1. the schedule page
 // ============================================================
 
-// The default schedule is 3, 4, 5 сен - in the past, so the pointer is last.
-await page.goto(harness('seed=exercises&complexes=2,1,1'), { waitUntil: 'networkidle2' });
+// Started two days ago: the third complex is today's, so the pointer sits in
+// front of the last one. (It can never sit below the last: once every complex
+// has had its day the rotation starts again from the first.)
+await page.goto(harness('seed=exercises&complexes=2,1,1&start=-2'), { waitUntil: 'networkidle2' });
 await page.waitForSelector('.date-pointer');
 await wait(300);
 const d = await days();
 
-check('1: the pointer starts below every past complex',
-  (await listShape()) === '3 сен 4 сен 5 сен P', await listShape());
+check('1: the pointer starts in front of today\'s complex, the last',
+  (await listShape()) === `${d.minus2} ${d.yesterday} P ${d.today}`, await listShape());
 
 const handle = await handleCentre();
 // The grab area is a 20px band across the whole list, centred on the rule,
@@ -92,7 +94,7 @@ const band = await page.evaluate(() => {
     fullWidth: Math.abs(h.left - list.left) <= 1 && Math.abs(h.right - list.right) <= 1,
     centred: Math.abs((h.top + h.height / 2) - mid) <= 1,
     insideIsHandle: xs.every((x) => handleAt(x, mid - 9) && handleAt(x, mid) && handleAt(x, mid + 9)),
-    // Just outside the band, above: the last complex is there.
+    // Just outside the band, above: the complex before it is there.
     outsideIsBlock: xs.slice(1).every((x) => !handleAt(x, mid - 12) && blockAt(x, mid - 12)),
   };
 });
@@ -139,7 +141,7 @@ check('1: mid-drag the pointer follows the cursor',
 check('1: and the boundary it will land on is marked', mid.marker === 1, mid.marker);
 check('1: the cursor says grabbing', mid.cursor === 'grabbing', mid.cursor);
 check('1: nothing under the cursor takes a hover fill', mid.hovered === 0, mid.hovered);
-check('1: nothing has been written yet', (await page.$eval('.input--date', (n) => n.value)) === '3 сен');
+check('1: nothing has been written yet', (await page.$eval('.input--date', (n) => n.value)) === d.minus2);
 await page.screenshot({ path: OUT + '/date-pointer-mid-drag.png', clip: { x: 0, y: 40, width: 760, height: 380 } });
 
 await page.mouse.up();
@@ -153,8 +155,8 @@ check('1: the complex after the boundary is today\'s, with the pointer above it'
 check('1: the store holds it as ISO',
   await page.evaluate(async () => /^\d{4}-\d{2}-\d{2}$/.test(
     (await import('/js/store.js')).activeCategory().scheduleStartDate)));
-check('1: the end date in the toolbar followed',
-  (await page.$eval('.schedule-toolbar', (n) => n.innerText)).includes('по ' + d.tomorrow),
+check('1: the toolbar carries no end date',
+  !/ по /.test(await page.$eval('.schedule-toolbar', (n) => n.innerText)),
   await page.$eval('.schedule-toolbar', (n) => n.innerText));
 check('1: nothing is left marked',
   (await page.$$('.complex--drop-before, .complex--drop-after, .date-pointer--dragging')).length === 0);
@@ -167,13 +169,16 @@ await wait(250);
 check('1: dropped above the first, the first is today',
   (await listShape()) === `P ${d.today} ${d.tomorrow} ${d.plus2}`, await listShape());
 
-// Below the last: every complex is past, the last one yesterday.
+// Below the last: the last was yesterday, so the rotation starts again and
+// the first complex is today's.
 await pickUpAndMove((await blockTop(2)).bottom - 2);
 await page.mouse.up();
 await wait(250);
 const lastShape = await listShape();
-check('1: dropped below the last, every complex is past and the last was yesterday',
-  lastShape === `${d.minus3} ${d.minus2} ${d.yesterday} P`, lastShape);
+check('1: dropped below the last, the last was yesterday and the first is today again',
+  lastShape === `P ${d.today} ${d.tomorrow} ${d.plus2}`
+    && (await page.$eval('.input--date', (n) => n.value)) === d.minus3,
+  lastShape + ' / ' + (await page.$eval('.input--date', (n) => n.value)));
 
 // Escape abandons the gesture: nothing moves, nothing is written.
 const before = await page.$eval('.input--date', (n) => n.value);
@@ -207,8 +212,9 @@ const calendarDates = () => page.evaluate(async () => {
   const out = {};
   for (const id of state.categoryOrder) {
     const c = state.categories[id];
-    const { dates } = s.buildSchedule(c);
-    out[id] = c.complexes.map((x) => (dates.get(x.id) ? s.toIsoDate(dates.get(x.id)) : '-'));
+    // The start, not the dates shown: the rotation shows the current cycle,
+    // which itself moves when the schedule does.
+    out[id] = [c.complexes.some((x) => x.enabled) ? s.toIsoDate(s.parseStartDate(c.scheduleStartDate)) : '-'];
   }
   return out;
 });
@@ -229,7 +235,7 @@ await page.mouse.up();
 await wait(250);
 
 check('2: the second day now reads today, with the pointer above it',
-  (await listShape()).startsWith(`${d.yesterday} P ${d.today}`),
+  (await listShape()).includes(`${d.yesterday} P ${d.today}`),
   await listShape());
 
 // Every category moved by the same number of days.

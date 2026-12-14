@@ -231,7 +231,11 @@ check('2: back to three complexes',
 
 // ---------- 3. the schedule ----------
 
-// The default start is 3 сен with an interval of one day.
+// 3 сен with an interval of one day - NEXT year's, so it is still ahead and
+// the list shows the first cycle whatever today is. (The default, this year's
+// 3 сен, is in the past for most of the year, and the rotation would show
+// whichever cycle is current.)
+store.setCategoryField('scheduleStartDate', (new Date().getFullYear() + 1) + '-09-03');
 check('3: consecutive dates from the start date',
   dates().join(',') === '3 сен,4 сен,5 сен', dates().join(','));
 
@@ -424,12 +428,13 @@ const listChildren = () => Array.from($('.complex-list').children).map((n) => n.
 check('10: starting today, the pointer comes first',
   listChildren()[0] === 'date-pointer', listChildren().join(','));
 
-// A schedule entirely in the past puts it after the last complex.
+// A cycle entirely in the past is never shown: the rotation has started
+// again, so the pointer is never parked below the last complex.
 store.setCategoryField('scheduleStartDate', '1 янв');
 layout();
 const past = listChildren();
-check('10: an all-past schedule puts the pointer last',
-  past[past.length - 1] === 'date-pointer', past.join(','));
+check('10: the rotation starts over, so the pointer is never left below the last',
+  past[past.length - 1] !== 'date-pointer' && past.includes('date-pointer'), past.join(','));
 
 // Starting two days ago with three complexes: today is the third.
 const twoDaysAgo = new Date();
@@ -452,8 +457,10 @@ const weekCat = (fields, count) => ({
   complexes: Array.from({ length: count }, (_, i) => ({ id: 'w' + i, enabled: true, items: [] })),
   ...fields,
 });
+// "now" before the start, so these read the first cycle whatever today is.
+const BEFORE = new Date(2026, 8, 1);
 const weekDates = (category) => {
-  const { dates } = buildSchedule(category);
+  const { dates } = buildSchedule(category, BEFORE);
   return category.complexes.map((c) => fmt(dates.get(c.id))).join(',');
 };
 
@@ -472,9 +479,65 @@ check('11: a start on a Saturday moves to the Monday',
 check('11: unless weekends are included',
   weekDates(weekCat({ scheduleStartDate: '2026-09-05', includeWeekends: true }, 2)) === '5 сен,6 сен',
   weekDates(weekCat({ scheduleStartDate: '2026-09-05', includeWeekends: true }, 2)));
-const endOf = (c) => fmt(buildSchedule(c).end);
-check('11: the end date is the last complex\'s, weekends skipped',
-  endOf(weekCat({}, 3)) === '7 сен', endOf(weekCat({}, 3)));
+// ---------- 11b. the rotation never ends ----------
+//
+// Once every enabled complex has had its day the first comes round again. The
+// schedule page shows the CURRENT cycle: the first whose last complex is today
+// or later.
+const { scheduleOccurrences, buildCalendar } = await mod('schedule.js');
+const cycleAt = (category, now) => {
+  const { dates } = buildSchedule(category, now);
+  return category.complexes.map((c) => (dates.get(c.id) ? fmt(dates.get(c.id)) : '—')).join(',');
+};
+check('11b: there is no end date any more', !('end' in buildSchedule(weekCat({}, 3), BEFORE)));
+check('11b: while the first cycle runs it is the one shown',
+  cycleAt(weekCat({ includeWeekends: true }, 3), new Date(2026, 8, 5)) === '3 сен,4 сен,5 сен',
+  cycleAt(weekCat({ includeWeekends: true }, 3), new Date(2026, 8, 5)));
+check('11b: THE DAY AFTER THE LAST, THE FIRST COMPLEX IS TODAY AGAIN',
+  cycleAt(weekCat({ includeWeekends: true }, 3), new Date(2026, 8, 6)) === '6 сен,7 сен,8 сен',
+  cycleAt(weekCat({ includeWeekends: true }, 3), new Date(2026, 8, 6)));
+check('11b: weekends left out, the next cycle counts on in working days',
+  cycleAt(weekCat({}, 3), new Date(2026, 8, 8)) === '8 сен,9 сен,10 сен',
+  cycleAt(weekCat({}, 3), new Date(2026, 8, 8)));
+check('11b: months later it is still rotating',
+  cycleAt(weekCat({ includeWeekends: true, intervalDays: 2 }, 3), new Date(2026, 11, 14))
+    === '14 дек,16 дек,18 дек',
+  cycleAt(weekCat({ includeWeekends: true, intervalDays: 2 }, 3), new Date(2026, 11, 14)));
+const offCat = weekCat({ includeWeekends: true }, 3);
+offCat.complexes[1].enabled = false;
+check('11b: a disabled complex takes no turn in the rotation',
+  cycleAt(offCat, new Date(2026, 8, 5)) === '5 сен,—,6 сен', cycleAt(offCat, new Date(2026, 8, 5)));
+const occ = scheduleOccurrences(weekCat({ includeWeekends: true }, 2),
+  new Date(2026, 8, 1), new Date(2026, 11, 31), new Date(2026, 8, 3));
+check('11b: the rotation repeats the complexes in order',
+  occ.slice(0, 5).map((o) => o.complex.id + '@' + fmt(o.date)).join(',')
+    === 'w0@3 сен,w1@4 сен,w0@5 сен,w1@6 сен,w0@7 сен',
+  occ.slice(0, 5).map((o) => o.complex.id + '@' + fmt(o.date)).join(','));
+check('11b: AND KEEPS REPEATING, every day to the end of the window',
+  occ.length === 120 && fmt(occ[occ.length - 1].date) === '31 дек'
+    && occ.every((o, i) => o.complex.id === 'w' + (i % 2)),
+  occ.length + ' ' + fmt(occ[occ.length - 1].date));
+check('11b: nothing before the start',
+  scheduleOccurrences(weekCat({ includeWeekends: true }, 2),
+    new Date(2026, 7, 1), new Date(2026, 8, 4))[0].date.getDate() === 3);
+check('11b: nothing enabled, nothing scheduled',
+  scheduleOccurrences(weekCat({}, 0), BEFORE, new Date(2026, 11, 31)).length === 0);
+
+// The calendar is one window for every category: a short rotation and a long
+// one both run to its last day - neither drops out early.
+const calWindow = buildCalendar({
+  categoryOrder: ['s', 'l'],
+  categories: {
+    s: { ...weekCat({ includeWeekends: true }, 2), scheduleEnabled: true },
+    l: { ...weekCat({ includeWeekends: true }, 9), scheduleEnabled: true },
+  },
+}, new Date(2026, 8, 20), 90);
+const lastDay = calWindow[calWindow.length - 1];
+check('11b: THE CALENDAR RUNS EVERY CATEGORY TO THE SAME END',
+  fmt(lastDay.date) === '19 дек' && lastDay.entries.length === 2,
+  fmt(lastDay.date) + ' ' + lastDay.entries.map((e) => e.categoryId).join(','));
+check('11b: and every day in it carries both',
+  calWindow.every((d) => d.entries.length === 2), calWindow.length);
 
 // ---------- 12. the Date_pointer's arithmetic ----------
 //
@@ -500,8 +563,9 @@ check('12: before the first complex -> it is today',
 check('12: before the third -> the third is today, the two above are past',
   moved({ includeWeekends: true }, 4, 2, TUE) === '8 ноя,9 ноя,10 ноя,11 ноя',
   moved({ includeWeekends: true }, 4, 2, TUE));
-check('12: below the last -> every complex is in the past, the last yesterday',
-  moved({ includeWeekends: true }, 4, 4, TUE) === '6 ноя,7 ноя,8 ноя,9 ноя',
+// The last was yesterday, so the rotation starts again today.
+check('12: below the last -> the last was yesterday, the first is today again',
+  moved({ includeWeekends: true }, 4, 4, TUE) === '10 ноя,11 ноя,12 ноя,13 ноя',
   moved({ includeWeekends: true }, 4, 4, TUE));
 check('12: the interval is kept',
   moved({ includeWeekends: true, intervalDays: 3 }, 3, 1, TUE) === '7 ноя,10 ноя,13 ноя',

@@ -5,6 +5,11 @@
 // list order. Switching one off therefore shifts every later complex one slot
 // earlier rather than leaving a hole - "19 сен, 20 сен, 21 сен" with the middle
 // one disabled reads "19 сен, —, 20 сен".
+//
+// The rotation never ends: once the last enabled complex has had its day the
+// first one comes round again, and so on for ever. A pass through every enabled
+// complex is a CYCLE. The schedule page shows one date per complex, so it shows
+// the current cycle - the first one whose last complex is today or later.
 
 // Figma writes dates as "22 сен": no trailing dot, and three letters. That is
 // not what Intl produces for ru (it gives "22 сент."), so the names are ours.
@@ -114,30 +119,103 @@ export function parseInterval(value) {
   return Number.isFinite(days) && days > 0 ? days : DEFAULT_INTERVAL_DAYS;
 }
 
-// Dates are assigned over the category's WHOLE complex list, not over whatever
-// the view_options filter is currently showing - hiding a complex must not
-// renumber the ones around it.
-export function buildSchedule(category, now = new Date()) {
+function scheduleSettings(category, now) {
   const start =
     parseStartDate(category.scheduleStartDate, now) || parseIsoDate(defaultStartDate(now));
   const interval = parseInterval(category.intervalDays);
   // Off unless the checkbox says otherwise: a category that has never been
   // told carries no field, and that means weekends are left out.
   const includeWeekends = category.includeWeekends === true;
+  return { start, interval, includeWeekends };
+}
 
-  const dates = new Map();
+// Slot 0, slot 1, slot 2 ... of the endless rotation, one date after another.
+// Slot N belongs to enabled complex N % count. Walked forward step by step
+// rather than computed per slot, because with weekends left out a slot's date
+// can only be reached by counting working days.
+function* slotDates({ start, interval, includeWeekends }) {
   let date = includeWeekends ? start : skipWeekend(start);
-  let end = null;
-
-  for (const complex of category.complexes || []) {
-    if (!complex.enabled) continue;
-    dates.set(complex.id, date);
-    end = date;
+  for (;;) {
+    yield date;
     date = includeWeekends ? addDays(date, interval) : addWorkingDays(date, interval);
   }
-
-  return { start, interval, includeWeekends, dates, end };
 }
+
+// Which cycle is current: the first whose last complex falls today or later.
+// Before the start that is cycle 0; once every complex of a cycle is in the
+// past the next cycle takes over, which is the rotation starting again.
+function currentCycle(settings, count, today) {
+  let cycle = 0;
+  let slot = 0;
+  for (const date of slotDates(settings)) {
+    if (slot % count === count - 1) {
+      if (date >= today) return cycle;
+      cycle += 1;
+    }
+    slot += 1;
+  }
+  return cycle;
+}
+
+// Dates are assigned over the category's WHOLE complex list, not over whatever
+// the view_options filter is currently showing - hiding a complex must not
+// renumber the ones around it. The dates are those of the current cycle.
+export function buildSchedule(category, now = new Date()) {
+  const settings = scheduleSettings(category, now);
+  const enabled = (category.complexes || []).filter((complex) => complex.enabled);
+  const dates = new Map();
+  let cycle = 0;
+
+  if (enabled.length) {
+    cycle = currentCycle(settings, enabled.length, startOfDay(now));
+    const first = cycle * enabled.length;
+    let slot = 0;
+    for (const date of slotDates(settings)) {
+      if (slot >= first) dates.set(enabled[slot - first].id, date);
+      slot += 1;
+      if (slot === first + enabled.length) break;
+    }
+  }
+
+  return { ...settings, dates, cycle };
+}
+
+// The date the current cycle began on - the first day of the pass being
+// worked through. Null when nothing is enabled.
+export function currentCycleStart(category, now = new Date()) {
+  const enabled = (category.complexes || []).filter((complex) => complex.enabled);
+  if (!enabled.length) return null;
+  const settings = scheduleSettings(category, now);
+  const first = currentCycle(settings, enabled.length, startOfDay(now)) * enabled.length;
+  let slot = 0;
+  for (const date of slotDates(settings)) {
+    if (slot === first) return date;
+    slot += 1;
+  }
+  return null;
+}
+
+// Every day from `from` to `until` (both inclusive) that a category's endless
+// rotation puts a complex on. Returns [{ complex, date }], in date order.
+// Nothing before the category's own start: the rotation begins there.
+export function scheduleOccurrences(category, from, until, now = new Date()) {
+  const enabled = (category.complexes || []).filter((complex) => complex.enabled);
+  if (!enabled.length) return [];
+
+  const out = [];
+  let slot = 0;
+  for (const date of slotDates(scheduleSettings(category, now))) {
+    if (date > until) break;
+    if (date >= from) out.push({ complex: enabled[slot % enabled.length], date });
+    slot += 1;
+  }
+  return out;
+}
+
+// How far past today the calendar reaches before it is scrolled. The calendar
+// page asks for more as the list is scrolled down, so the rotation never shows
+// an end; the workout page needs only three days of it.
+export const CALENDAR_AHEAD_DAYS = 60;
 
 export function isWeekend(date) {
   const day = date.getDay();
@@ -189,7 +267,7 @@ export function daysBetween(from, to) {
 // The date slot N falls on under the category's current settings, whether or
 // not a complex occupies it.
 export function slotDate(category, slot, now = new Date()) {
-  const { start, interval, includeWeekends } = buildSchedule({ ...category, complexes: [] }, now);
+  const { start, interval, includeWeekends } = scheduleSettings(category, now);
   return includeWeekends
     ? addDays(start, slot * interval)
     : addWorkingDays(skipWeekend(start), slot * interval);
@@ -231,11 +309,14 @@ export function startDatesForCalendarPointer(state, boundary, now = new Date()) 
     const category = state.categories[id];
     if (!category) continue;
 
-    const { dates } = buildSchedule(category, now);
+    // The absolute slot - counted from the start, across every cycle - of the
+    // first complex on or after the boundary.
     let slot = 0;
-    for (const complex of category.complexes || []) {
-      const date = dates.get(complex.id);
-      if (date && date < boundary) slot += 1;
+    if ((category.complexes || []).some((complex) => complex.enabled)) {
+      for (const date of slotDates(scheduleSettings(category, now))) {
+        if (date >= boundary) break;
+        slot += 1;
+      }
     }
 
     let target = addDays(slotDate(category, slot, now), delta);
@@ -270,20 +351,26 @@ export function dayKey(date) {
 // Every scheduled complex from every category, gathered by the day it falls on
 // and sorted. A category switched out of the schedule contributes nothing - it
 // has no schedule to place - and neither does a complex with its own switch
-// off, which buildSchedule has already left undated.
-export function buildCalendar(state, now = new Date()) {
+// off. The rotation is endless, so the calendar is a WINDOW onto it, the same
+// one for every category - a category never drops out before the window ends.
+// It opens on the earliest day any category's current cycle began (so the
+// pass being worked through is all there) and runs `aheadDays` past today.
+export function buildCalendar(state, now = new Date(), aheadDays = CALENDAR_AHEAD_DAYS) {
   const days = new Map();
+  const scheduled = state.categoryOrder
+    .map((id) => [id, state.categories[id]])
+    .filter(([, category]) => category && category.scheduleEnabled);
 
-  for (const categoryId of state.categoryOrder) {
-    const category = state.categories[categoryId];
-    if (!category || !category.scheduleEnabled) continue;
+  const today = startOfDay(now);
+  const until = addDays(today, aheadDays);
+  let from = today;
+  for (const [, category] of scheduled) {
+    const start = currentCycleStart(category, now);
+    if (start && start < from) from = start;
+  }
 
-    const { dates } = buildSchedule(category, now);
-
-    for (const complex of category.complexes || []) {
-      const date = dates.get(complex.id);
-      if (!date) continue;
-
+  for (const [categoryId, category] of scheduled) {
+    for (const { complex, date } of scheduleOccurrences(category, from, until, now)) {
       const key = dayKey(date);
       if (!days.has(key)) days.set(key, { key, date, entries: [] });
       // Categories arrive in categoryOrder, which is the order the menu shows

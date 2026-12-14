@@ -27,8 +27,8 @@ page.on('console', (m) => { if (m.type() === 'error') errs.push('console: ' + m.
 // Deliberately short, so four complexes overflow the list and the pointer has
 // somewhere to stick to.
 await page.setViewport({ width: 1400, height: 360, deviceScaleFactor: 2 });
-await page.goto(harness('seed=exercises'), { waitUntil: 'domcontentloaded' });
-await page.goto(harness('seed=exercises&complexes=2,1,1&off=1'), { waitUntil: 'networkidle2' });
+await page.goto(harness('seed=exercises&today=09-01'), { waitUntil: 'domcontentloaded' });
+await page.goto(harness('seed=exercises&complexes=2,1,1&off=1&today=09-01'), { waitUntil: 'networkidle2' });
 await page.waitForSelector('.complex');
 await new Promise((r) => setTimeout(r, 700));
 
@@ -241,26 +241,33 @@ check('the marker hangs above the list edge and is clipped there',
   markerAtTop.y < listBox.y - 6, markerAtTop.y + ' vs ' + listBox.y);
 await shot('complex-pointer-top', '.complex-list');
 
-// A schedule entirely in the past puts the pointer after the last complex, out
-// of sight at the top of the list - it should park against the bottom edge.
-await setStart(thisYear(0, 1));
+// The rotation never leaves every complex in the past, so the lowest the
+// pointer goes is in front of the last complex. That needs a list whose last
+// complex is tall enough to hold the pointer below the fold, so this part has
+// a page of its own: four two-block complexes, the page pinned to 1 сен
+// (&today=09-01) and a start on 29 авг, which makes the last one today's.
+// Out of sight with the list at the top - it should park against the bottom.
+await page.goto(harness('seed=exercises&rows=8&complexes=2,2,2,2&today=09-01'), { waitUntil: 'networkidle2' });
+await page.waitForSelector('.complex');
+await new Promise((r) => setTimeout(r, 300));
+await setStart(thisYear(7, 29));
 const lastIndex = await page.evaluate(() => {
   const kids = [...document.querySelector('.complex-list').children];
-  return kids.length - 1 - kids.slice().reverse().findIndex((n) => n.classList.contains('date-pointer'));
+  return kids.findIndex((n) => n.classList.contains('date-pointer'));
 });
 const kidCount = await page.$eval('.complex-list', (n) => n.children.length);
-check('an all-past schedule puts the pointer after the last complex',
-  lastIndex === kidCount - 1, lastIndex + '/' + kidCount);
+check('the last complex due today puts the pointer just in front of it',
+  lastIndex === kidCount - 2, lastIndex + '/' + kidCount);
 
 const lowStuck = await pointerAt(0);
 const lastComplex = await page.evaluate(() => {
   const nodes = document.querySelectorAll('.complex');
-  return +nodes[nodes.length - 1].getBoundingClientRect().bottom.toFixed(1);
+  return +nodes[nodes.length - 1].getBoundingClientRect().top.toFixed(1);
 });
 check('scrolled above it, the pointer sticks to the bottom of the list',
   Math.abs(lowStuck.bottom - (listBox.y + listBox.h)) < 1,
   lowStuck.bottom + ' vs list bottom ' + (listBox.y + listBox.h));
-check('while the complex it follows is still below the fold - so it stuck',
+check('while the complex it precedes is still below the fold - so it stuck',
   lastComplex > listBox.y + listBox.h + 10, lastComplex + ' vs ' + (listBox.y + listBox.h));
 
 // Parked at the bottom edge the marker's lower half is off the list; scrolling
@@ -278,8 +285,10 @@ check('scrolled to the end the whole marker is inside the list',
   markerAtEnd.bottom + ' vs ' + (listBox.y + listBox.h));
 await shot('complex-pointer-bottom', '.complex-list');
 
-await pointerAt(0);
-await setStart(thisYear(8, 3));
+// Back to the 2,1,1 page the rest of the suite reads.
+await page.goto(harness('seed=exercises&complexes=2,1,1&off=1&today=09-01'), { waitUntil: 'networkidle2' });
+await page.waitForSelector('.complex');
+await new Promise((r) => setTimeout(r, 300));
 
 // ---------- the filter checkbox ----------
 

@@ -28,8 +28,10 @@ page.on('pageerror', (e) => errs.push(String(e.message)));
 page.on('console', (m) => { if (m.type() === 'error') errs.push('console: ' + m.text()); });
 
 await page.setViewport({ width: 1500, height: 800, deviceScaleFactor: 2 });
-await page.goto(harness('seed=exercises'), { waitUntil: 'domcontentloaded' });
-await page.goto(harness('seed=exercises&complexes=2,1,1&multi'), { waitUntil: 'networkidle2' });
+// Pinned to 1 сен, so the default 3 сен start is still ahead and the calendar
+// opens on the first cycle of both categories.
+await page.goto(harness('seed=exercises&today=09-01'), { waitUntil: 'domcontentloaded' });
+await page.goto(harness('seed=exercises&complexes=2,1,1&multi&today=09-01'), { waitUntil: 'networkidle2' });
 await page.waitForSelector('.complex');
 await new Promise((r) => setTimeout(r, 800));
 
@@ -276,14 +278,20 @@ const days = await page.evaluate(() => [...document.querySelectorAll('.complex-l
 
 lines.push('\ndays: ' + JSON.stringify(days, null, 0) + '\n');
 
-check('3: three complexes in one category and two in the other = three days',
-  days.length === 3, days.length);
+// The rotation never ends: three complexes in one category and two in the
+// other both come round again, so the calendar runs on past the third day.
+check('3: THE CALENDAR RUNS ON PAST THE LAST COMPLEX',
+  days.length > 3, days.length);
 check('3: the dates run consecutively',
-  days.map((d) => d.date).join(',') === '3 сен,4 сен,5 сен', days.map((d) => d.date).join(','));
+  days.slice(0, 4).map((d) => d.date).join(',') === '3 сен,4 сен,5 сен,6 сен',
+  days.map((d) => d.date).join(','));
 check('3: A DAY LISTS EVERY CATEGORY SCHEDULED FOR IT',
-  days[0].tabs.length === 2 && days[1].tabs.length === 2, JSON.stringify(days.map((d) => d.tabs)));
-check('3: the last day has only the category that reaches it',
-  days[2].tabs.length === 1, days[2].tabs.join(','));
+  days.slice(0, 4).every((d) => d.tabs.length === 2), JSON.stringify(days.map((d) => d.tabs)));
+const dayTitles = (i) => page.evaluate((i) => [...document.querySelectorAll('.complex-list .complex')[i]
+  .querySelectorAll('.exercise-row__title')].map((t) => t.textContent).join(','), i);
+check('3: THE FOURTH DAY IS THE FIRST COMPLEX AGAIN',
+  days[3].rows === days[0].rows && (await dayTitles(3)) === (await dayTitles(0)),
+  (await dayTitles(0)) + ' / ' + (await dayTitles(3)));
 check('3: the first tab is open by default', days[0].active === days[0].tabs[0], days[0].active);
 check('3: THE SIDE BLOCK HAS NO SWITCH', days.every((d) => d.hasSwitch === false));
 check('3: nothing on the page drags',
@@ -325,6 +333,28 @@ check('3: and ONLY that day changed - the rest keep their own tab',
   tabsAfter.slice(1).join(',') === tabsBefore.slice(1).join(','),
   tabsBefore.join(',') + ' -> ' + tabsAfter.join(','));
 await shot('calendar-tab-switched', '.complex-list');
+
+// ---------- 3b. the calendar never ends ----------
+//
+// The rotation is endless, so scrolling to the bottom reaches further: the
+// list grows, every category still on its last day.
+const tail = () => page.$$eval('.complex-list .complex', (n) => ({
+  count: n.length,
+  last: n[n.length - 1].querySelector('.complex__date').textContent,
+  lastTabs: n[n.length - 1].querySelectorAll('.category-block .menu-button').length,
+}));
+const tailBefore = await tail();
+await page.$eval('.complex-list', (n) => { n.scrollTop = n.scrollHeight; });
+await new Promise((r) => setTimeout(r, 400));
+const tailAfter = await tail();
+check('3b: SCROLLED TO THE BOTTOM, THE CALENDAR REACHES FURTHER',
+  tailAfter.count > tailBefore.count, JSON.stringify({ tailBefore, tailAfter }));
+check('3b: and both categories are still on its last day',
+  tailBefore.lastTabs === 2 && tailAfter.lastTabs === 2, JSON.stringify({ tailBefore, tailAfter }));
+check('3b: the scroll position survived the growth',
+  (await page.$eval('.complex-list', (n) => n.scrollTop)) > 0);
+await page.$eval('.complex-list', (n) => { n.scrollTop = 0; });
+await new Promise((r) => setTimeout(r, 150));
 
 // ---------- 4. back to the schedule ----------
 
