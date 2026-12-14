@@ -44,6 +44,7 @@ const { createExercise } = await mod('model.js');
 store.resetStore();
 // The dates below are counted in calendar days; weekends get their own section.
 store.setCategoryField('includeWeekends', true);
+store.setCategoryField('scheduleMode', 'interval');
 mountSchedulePage(document.getElementById('app'));
 
 const $ = (s) => document.querySelector(s);
@@ -539,6 +540,42 @@ check('11b: THE CALENDAR RUNS EVERY CATEGORY TO THE SAME END',
 check('11b: and every day in it carries both',
   calWindow.every((d) => d.entries.length === 2), calWindow.length);
 
+// ---------- 11c. «по дням недели» ----------
+//
+// A slot on every ticked day; the rotation runs over those days alone.
+const { plural } = await mod('schedule.js');
+check('11c: A NEW CATEGORY IS SCHEDULED BY THE WEEK, MONDAY TO FRIDAY',
+  createCategoryState().scheduleMode === 'week'
+    && JSON.stringify(createCategoryState().weekDays) === '[1,2,3,4,5]');
+const { migrate } = await mod('store.js');
+const migrated = migrate({ version: 2, categoryOrder: ['x'],
+  categories: { x: { name: 'x', exercises: [], complexes: [], intervalDays: 2, scheduleStartDate: '2026-09-03' } } });
+check('11c: A SAVED CATEGORY WITH NO MODE KEEPS ITS INTERVAL',
+  migrated.categories.x.scheduleMode === 'interval' && migrated.categories.x.intervalDays === 2,
+  migrated.categories.x.scheduleMode);
+// 2026-09-03 is a Thursday.
+check('11c: Mon/Wed/Fri from a Thursday',
+  weekDates(weekCat({ scheduleMode: 'week', weekDays: [1, 3, 5] }, 4)) === '4 сен,7 сен,9 сен,11 сен',
+  weekDates(weekCat({ scheduleMode: 'week', weekDays: [1, 3, 5] }, 4)));
+check('11c: Monday to Friday by default',
+  weekDates(weekCat({ scheduleMode: 'week' }, 4)) === '3 сен,4 сен,7 сен,8 сен',
+  weekDates(weekCat({ scheduleMode: 'week' }, 4)));
+check('11c: a weekend day ticked is used',
+  weekDates(weekCat({ scheduleMode: 'week', weekDays: [0, 6] }, 3)) === '5 сен,6 сен,12 сен',
+  weekDates(weekCat({ scheduleMode: 'week', weekDays: [0, 6] }, 3)));
+check('11c: the interval and the weekends checkbox mean nothing in this mode',
+  weekDates(weekCat({ scheduleMode: 'week', weekDays: [1, 3, 5], intervalDays: 7, includeWeekends: true }, 4))
+    === '4 сен,7 сен,9 сен,11 сен');
+check('11c: the rotation repeats over the ticked days',
+  cycleAt(weekCat({ scheduleMode: 'week', weekDays: [2, 4] }, 2), new Date(2026, 8, 9)) === '10 сен,15 сен',
+  cycleAt(weekCat({ scheduleMode: 'week', weekDays: [2, 4] }, 2), new Date(2026, 8, 9)));
+check('11c: NO DAY TICKED, NOTHING SCHEDULED - and nothing hangs',
+  cycleAt(weekCat({ scheduleMode: 'week', weekDays: [] }, 2), BEFORE) === '—,—'
+    && scheduleOccurrences(weekCat({ scheduleMode: 'week', weekDays: [] }, 2), BEFORE, new Date(2026, 11, 31)).length === 0);
+check('11c: plural for the interval: день / дня / дней',
+  [1, 2, 4, 5, 11, 12, 14, 21, 22, 25, 111].map((n) => n + ' ' + plural(n, 'день', 'дня', 'дней')).join(', ')
+    === '1 день, 2 дня, 4 дня, 5 дней, 11 дней, 12 дней, 14 дней, 21 день, 22 дня, 25 дней, 111 дней');
+
 // ---------- 12. the Date_pointer's arithmetic ----------
 //
 // Dropping the pointer before complex N must make complex N today's. Fixed
@@ -574,6 +611,12 @@ check('12: without weekends, the count back is in working days',
   moved({}, 4, 2, TUE) === '6 ноя,9 ноя,10 ноя,11 ноя', moved({}, 4, 2, TUE));
 check('12: on a Saturday without weekends, it is Monday\'s complex',
   moved({}, 3, 1, SAT) === '6 ноя,9 ноя,10 ноя', moved({}, 3, 1, SAT));
+
+// By the week: Tuesday is not ticked, so "today" is the next ticked day,
+// Wednesday, and the count back is in ticked days.
+check('12: by the week, the count back is in ticked days',
+  moved({ scheduleMode: 'week', weekDays: [1, 3, 5] }, 4, 2, TUE) === '6 ноя,9 ноя,11 ноя,13 ноя',
+  moved({ scheduleMode: 'week', weekDays: [1, 3, 5] }, 4, 2, TUE));
 
 // A disabled complex has no slot: before it means before the next enabled one.
 const withOff = weekCat({ includeWeekends: true }, 4);

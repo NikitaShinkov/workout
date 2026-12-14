@@ -781,6 +781,30 @@ else.
   Switching one off shifts every later complex a slot earlier rather than
   leaving a hole (`19 сен, —, 20 сен`). Dates are computed over the whole list,
   so the "только включённые комплексы" checkbox never renumbers anything.
+- **Two ways to lay out the slots**: «по дням недели» and «с интервалом»,
+  chosen by a two-button selector right after the date field
+  (`scheduleMode`: `'week'` | `'interval'`). Week mode puts a slot on every
+  ticked day (`weekDays`, `Date#getDay()` numbers in week order, Mon..Fri
+  `[1,2,3,4,5]` by default) and shows seven checkboxes Пн..Вс; interval mode
+  shows the interval field, its unit and «включая выходные». The rotation is
+  the same in both. **A new category starts on the week, Mon–Fri; a saved
+  category with no `scheduleMode` is migrated to `'interval'`**, so the
+  user's existing schedules did not change under them — `serializeForRepo`
+  writes a missing mode as `'interval'` too, which is what keeps the load
+  baseline equal to the migrated state and stops a spurious write.
+  Both modes' fields are kept whichever is on, so switching loses nothing.
+  All the slot arithmetic goes through `snap()` / `step()` in
+  `js/schedule.js`, which mean the right thing in either mode — pointer drags
+  included. An empty week schedules nothing (and must not loop).
+  The selector wears Category_list's shell (`.schedule-mode` joins that
+  CSS rule) but its buttons are **not `.menu-button`**: the schedule page and
+  half the suites address every `.menu-button` as a category. 24px over all
+  per `design/raw/Schedule_toolbar_*.json`, buttons 22px inside the border.
+  The toolbar wraps when the column is too narrow (week mode is ~720px): the
+  mode's fields go below the selector as one group (`.schedule-toolbar__mode`).
+  The unit after the interval is `plural(n, 'день', 'дня', 'дней')`;
+  `plural()` lives in `js/schedule.js` now and `workout-page.js`
+  re-exports it. `browser/toolbar` section 6, `jsdom/complexes` 11c.
 - **«включая выходные»** (`includeWeekends` on the category, off by default
   and off when absent, so old saves skip weekends too). Off, the interval
   counts **working** days — interval 1 runs Mon..Fri then Mon, interval 2
@@ -1083,6 +1107,9 @@ covers behaviour that is easy to break silently.
   page cannot be reached by naming it; it needs `&start=today` with it.
   It also calls `resetExerciseState()`, because a session is module state that
   reloading the harness does not by itself clear.
+  Every seeded category is put on «с интервалом» unless `&mode=week`, since
+  the suites count interval days (the jsdom fixtures set `scheduleMode` for
+  the same reason).
   `&today=MM-DD` pins the page's clock to that day of the current year (a
   `Date` subclass installed by a classic script before any module runs; only
   the date moves, time keeps flowing). The rotation shows the CURRENT cycle,

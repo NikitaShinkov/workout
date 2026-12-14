@@ -23,7 +23,7 @@ import {
   addCategory,
   isItemDone,
 } from './store.js';
-import { buildCalendar, dayKey, formatDate, addDays, startOfDay } from './schedule.js';
+import { buildCalendar, dayKey, formatDate, addDays, startOfDay, plural } from './schedule.js';
 import { renderPageSelector } from './page-selector.js';
 import { renderSaveButton } from './save-button.js';
 import { editCategoryOnOpen } from './schedule-page.js';
@@ -188,16 +188,9 @@ function describeComplex(state, entry, date) {
   };
 }
 
-// 1 упражнение / 2 упражнения / 5 упражнений, including the 11-14 exception.
-export function plural(count, one, few, many) {
-  const teens = count % 100;
-  if (teens >= 11 && teens <= 14) return many;
-
-  const last = count % 10;
-  if (last === 1) return one;
-  if (last >= 2 && last <= 4) return few;
-  return many;
-}
+// 1 упражнение / 2 упражнения / 5 упражнений. Defined in schedule.js, which
+// the schedule toolbar shares; re-exported because the suites import it here.
+export { plural };
 
 // "Коврик, короткая лента, рол": the list is stored lower case, and only the
 // line as a whole is capitalised.

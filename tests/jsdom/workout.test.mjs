@@ -68,6 +68,7 @@ setActiveCategory(first);
 setCategoryField('scheduleStartDate', formatDate(startOfDay()));
 // Calendar days: these fixtures count today, tomorrow and the day after.
 setCategoryField('includeWeekends', true);
+setCategoryField('scheduleMode', 'interval');
 for (const [name, equipment] of [
   ['Первое', ['mat', 'roller']],
   ['Второе', ['short_band', 'mat']],
@@ -85,6 +86,7 @@ setActiveCategory(second);
 setCategoryField('scheduleStartDate', formatDate(startOfDay()));
 // Calendar days: these fixtures count today, tomorrow and the day after.
 setCategoryField('includeWeekends', true);
+setCategoryField('scheduleMode', 'interval');
 // The rotation never ends, so a one-complex category comes round on its next
 // slot: an interval of 3 keeps it off tomorrow and the day after.
 setCategoryField('intervalDays', 3);

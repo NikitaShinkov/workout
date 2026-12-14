@@ -39,6 +39,10 @@ import {
 import {
   buildSchedule,
   formatDate,
+  isWeekMode,
+  parseInterval,
+  plural,
+  weekDaySet,
   pointerIndex,
   startOfDay,
   startDateForPointer,
@@ -1661,6 +1665,8 @@ function renderScheduleColumn(state, category) {
     setCategoryField('intervalDays', value)
   );
 
+  const week = isWeekMode(category);
+
   return el(
     'div',
     { class: 'column column--schedule' },
@@ -1670,16 +1676,85 @@ function renderScheduleColumn(state, category) {
       el('label', { class: 'switch' }, toggle, el('span', { class: 'switch__track' })),
       el('span', { class: 'toolbar-label', text: 'Расписание с' }),
       dateInput,
-      el('span', { class: 'toolbar-label', text: 'с интервалом' }),
-      intervalInput,
-      el('span', { class: 'toolbar-label', text: 'день,' }),
-      // Unchecked unless the category says so: weekends are left out.
-      // No end date: the rotation starts again from the first complex.
-      renderCheckbox('включая выходные', category.includeWeekends === true, (checked) =>
-        setCategoryField('includeWeekends', checked)
+      renderScheduleModeSelector(week),
+      // One group, so that when the column is too narrow for the row the
+      // whole of it wraps below the selector rather than splitting.
+      // No end date in either mode: the rotation starts again from the first
+      // complex.
+      el(
+        'div',
+        { class: 'schedule-toolbar__mode' },
+        week ? renderWeekDays(category) : renderIntervalFields(category, intervalInput)
       )
     ),
     renderComplexList(state, category, schedule)
+  );
+}
+
+// «по дням недели» / «с интервалом». Dressed as Category_list - the same shell
+// and the same white-when-active buttons - but these two are fixed: nothing
+// renames, closes or drags them. So they are NOT .menu-button: the page and
+// the suites address every .menu-button as a category, and these are not.
+const SCHEDULE_MODES = [
+  { mode: 'week', label: 'по дням недели' },
+  { mode: 'interval', label: 'с интервалом' },
+];
+
+function renderScheduleModeSelector(week) {
+  return el(
+    'div',
+    { class: 'schedule-mode', role: 'group', 'aria-label': 'Как строить расписание' },
+    SCHEDULE_MODES.map(({ mode, label }) => {
+      const active = (mode === 'week') === week;
+      return el(
+        'button',
+        {
+          class: 'schedule-mode__button' + (active ? ' schedule-mode__button--active' : ''),
+          type: 'button',
+          'data-mode': mode,
+          'aria-pressed': active ? 'true' : 'false',
+          onClick: () => { if (!active) setCategoryField('scheduleMode', mode); },
+        },
+        el('span', { class: 'schedule-mode__label', text: label })
+      );
+    })
+  );
+}
+
+// [N] день / дня / дней, and whether weekends count.
+function renderIntervalFields(category, intervalInput) {
+  const days = parseInterval(category.intervalDays);
+  return [
+    intervalInput,
+    el('span', { class: 'toolbar-label', text: plural(days, 'день', 'дня', 'дней') }),
+    // Unchecked unless the category says so: weekends are left out.
+    renderCheckbox('включая выходные', category.includeWeekends === true, (checked) =>
+      setCategoryField('includeWeekends', checked)
+    ),
+  ];
+}
+
+// Monday first, as a Russian week reads; the numbers are Date#getDay()'s.
+const WEEK_DAYS = [
+  { day: 1, label: 'Пн' },
+  { day: 2, label: 'Вт' },
+  { day: 3, label: 'Ср' },
+  { day: 4, label: 'Чт' },
+  { day: 5, label: 'Пт' },
+  { day: 6, label: 'Сб' },
+  { day: 0, label: 'Вс' },
+];
+
+function renderWeekDays(category) {
+  const ticked = weekDaySet(category);
+  return WEEK_DAYS.map(({ day, label }) =>
+    renderCheckbox(label, ticked.has(day), (checked) => {
+      const next = new Set(weekDaySet(category));
+      if (checked) next.add(day);
+      else next.delete(day);
+      // Stored in week order, so the saved file reads the way the row does.
+      setCategoryField('weekDays', WEEK_DAYS.map((d) => d.day).filter((d) => next.has(d)));
+    })
   );
 }
 

@@ -1,6 +1,6 @@
 // Fixed domain data and factories. No DOM, no storage.
 
-import { defaultStartDate, DEFAULT_INTERVAL_DAYS } from './schedule.js';
+import { defaultStartDate, DEFAULT_INTERVAL_DAYS, DEFAULT_WEEK_DAYS } from './schedule.js';
 
 // Seed categories. These are only used to build a fresh state - once saved,
 // categories are ordinary data the user can rename, add to and delete.
@@ -153,6 +153,11 @@ export function createCategoryState(name = NEW_CATEGORY_NAME) {
     complexes: [],
     scheduleEnabled: true,
     scheduleStartDate: defaultStartDate(),
+    // A new category is scheduled by the days of the week, Monday to Friday.
+    // «с интервалом» is the other mode; its two fields are kept either way, so
+    // switching back and forth loses nothing.
+    scheduleMode: 'week',
+    weekDays: DEFAULT_WEEK_DAYS.slice(),
     intervalDays: DEFAULT_INTERVAL_DAYS,
     // Unchecked by default: the schedule skips Saturdays and Sundays.
     includeWeekends: false,

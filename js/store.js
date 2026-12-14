@@ -109,6 +109,11 @@ export function migrate(stored) {
       const saved = savedCategories[id] || {};
       const seed = DEFAULT_CATEGORIES.find((c) => c.id === id);
       categories[id] = { ...createCategoryState(), ...saved };
+      // Saved before the week mode existed: it was scheduled by its interval,
+      // and must go on being so rather than turning into Monday-to-Friday.
+      if (saved.scheduleMode !== 'week' && saved.scheduleMode !== 'interval') {
+        categories[id].scheduleMode = 'interval';
+      }
       // Version 1 stored no name; recover it from the seed list.
       categories[id].name = saved.name || (seed && seed.name) || NEW_CATEGORY_NAME;
       // Version 1 and 2 saves have an empty complex list and a blank start date

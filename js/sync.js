@@ -369,6 +369,8 @@ export async function serializeForRepo(state) {
       complexes: category.complexes || [],
       scheduleEnabled: category.scheduleEnabled !== false,
       scheduleStartDate: category.scheduleStartDate,
+      scheduleMode: category.scheduleMode === 'week' ? 'week' : 'interval',
+      weekDays: Array.isArray(category.weekDays) ? category.weekDays.slice() : [1, 2, 3, 4, 5],
       intervalDays: category.intervalDays,
       includeWeekends: category.includeWeekends === true,
     };
@@ -402,6 +404,8 @@ function serializeText(state) {
       complexes: category.complexes || [],
       scheduleEnabled: category.scheduleEnabled !== false,
       scheduleStartDate: category.scheduleStartDate,
+      scheduleMode: category.scheduleMode === 'week' ? 'week' : 'interval',
+      weekDays: Array.isArray(category.weekDays) ? category.weekDays.slice() : [1, 2, 3, 4, 5],
       intervalDays: category.intervalDays,
       includeWeekends: category.includeWeekends === true,
     };

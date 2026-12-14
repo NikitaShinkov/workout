@@ -114,9 +114,47 @@ export function parseNumericDate(text, now = new Date()) {
   return date.getMonth() === month && date.getDate() === day ? date : null;
 }
 
+// 1 день / 2 дня / 5 дней, including the 11-14 exception (11 дней, 21 день).
+// Lives here rather than in a page because both the schedule toolbar and the
+// workout page count things with it.
+export function plural(count, one, few, many) {
+  const teens = count % 100;
+  if (teens >= 11 && teens <= 14) return many;
+
+  const last = count % 10;
+  if (last === 1) return one;
+  if (last >= 2 && last <= 4) return few;
+  return many;
+}
+
 export function parseInterval(value) {
   const days = Math.floor(Number(value));
   return Number.isFinite(days) && days > 0 ? days : DEFAULT_INTERVAL_DAYS;
+}
+
+// --- the two ways of laying out the slots ----------------------------------
+//
+// «по дням недели» (scheduleMode 'week'): a slot on every ticked day of the
+// week. «с интервалом» (anything else): a slot every `interval` days, counted
+// in working days unless weekends are included. A category saved before the
+// choice existed has no scheduleMode and keeps its interval; a new one starts
+// on the week, Monday to Friday (createCategoryState in model.js).
+//
+// Everything below speaks in three moves that mean the right thing in either
+// mode: snap a date forward (or back) onto the nearest day a slot can fall on,
+// and step N slots on from one.
+
+// Weekdays as Date#getDay() numbers: Sunday is 0. Mon..Fri is the default.
+export const DEFAULT_WEEK_DAYS = [1, 2, 3, 4, 5];
+
+export function isWeekMode(category) {
+  return category.scheduleMode === 'week';
+}
+
+// The ticked days of a week-mode category, as a Set of getDay() numbers.
+export function weekDaySet(category) {
+  const days = Array.isArray(category.weekDays) ? category.weekDays : DEFAULT_WEEK_DAYS;
+  return new Set(days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6));
 }
 
 function scheduleSettings(category, now) {
@@ -126,18 +164,50 @@ function scheduleSettings(category, now) {
   // Off unless the checkbox says otherwise: a category that has never been
   // told carries no field, and that means weekends are left out.
   const includeWeekends = category.includeWeekends === true;
-  return { start, interval, includeWeekends };
+  const week = isWeekMode(category);
+  const days = week ? weekDaySet(category) : null;
+  // A week with no day ticked has nowhere to put a complex.
+  const empty = week && days.size === 0;
+  return { start, interval, includeWeekends, week, days, empty };
+}
+
+function isSlotDay(settings, date) {
+  if (settings.week) return settings.days.has(date.getDay());
+  return settings.includeWeekends || !isWeekend(date);
+}
+
+// The first day on or after `date` (dir 1) or on or before it (dir -1) that a
+// slot can fall on. Never called on an empty week.
+function snap(settings, date, dir = 1) {
+  let next = date;
+  while (!isSlotDay(settings, next)) next = addDays(next, dir);
+  return next;
+}
+
+// `n` slots on from `date` (back, if negative). `date` must itself be a slot
+// day, which snap() guarantees.
+function step(settings, date, n) {
+  if (!settings.week) {
+    return settings.includeWeekends
+      ? addDays(date, n * settings.interval)
+      : addWorkingDays(date, n * settings.interval);
+  }
+  const dir = n < 0 ? -1 : 1;
+  let next = date;
+  for (let left = Math.abs(n); left > 0; left -= 1) next = snap(settings, addDays(next, dir), dir);
+  return next;
 }
 
 // Slot 0, slot 1, slot 2 ... of the endless rotation, one date after another.
 // Slot N belongs to enabled complex N % count. Walked forward step by step
-// rather than computed per slot, because with weekends left out a slot's date
-// can only be reached by counting working days.
-function* slotDates({ start, interval, includeWeekends }) {
-  let date = includeWeekends ? start : skipWeekend(start);
+// rather than computed per slot, because a slot's date can only be reached by
+// counting working days or ticked weekdays. An empty week yields nothing.
+function* slotDates(settings) {
+  if (settings.empty) return;
+  let date = snap(settings, settings.start);
   for (;;) {
     yield date;
-    date = includeWeekends ? addDays(date, interval) : addWorkingDays(date, interval);
+    date = step(settings, date, 1);
   }
 }
 
@@ -229,13 +299,6 @@ export function skipWeekend(date) {
   return next;
 }
 
-// A date that falls on Saturday or Sunday -> the Friday before it.
-function skipWeekendBack(date) {
-  let previous = date;
-  while (isWeekend(previous)) previous = addDays(previous, -1);
-  return previous;
-}
-
 // With weekends left out the interval counts WORKING days, so an interval of
 // 1 runs Mon..Fri and then Mon, and an interval of 2 runs Mon, Wed, Fri, Tue.
 // A negative count walks backwards.
@@ -267,18 +330,18 @@ export function daysBetween(from, to) {
 // The date slot N falls on under the category's current settings, whether or
 // not a complex occupies it.
 export function slotDate(category, slot, now = new Date()) {
-  const { start, interval, includeWeekends } = scheduleSettings(category, now);
-  return includeWeekends
-    ? addDays(start, slot * interval)
-    : addWorkingDays(skipWeekend(start), slot * interval);
+  const settings = scheduleSettings(category, now);
+  if (settings.empty) return settings.start;
+  return step(settings, snap(settings, settings.start), slot);
 }
 
-// The start date that puts slot N on `target` - or, with weekends left out and
-// `target` on one, on the Monday after it: the first day the schedule can use.
-export function startForSlot(category, slot, target) {
-  const interval = parseInterval(category.intervalDays);
-  if (category.includeWeekends === true) return addDays(target, -slot * interval);
-  return addWorkingDays(skipWeekend(target), -slot * interval);
+// The start date that puts slot N on `target` - or, when `target` is a day no
+// slot can fall on (a weekend left out, a weekday not ticked), on the first
+// day after it that one can.
+export function startForSlot(category, slot, target, now = new Date()) {
+  const settings = scheduleSettings(category, now);
+  if (settings.empty) return target;
+  return step(settings, snap(settings, target), -slot);
 }
 
 // How many ENABLED complexes come before `fullIndex` in the category's list -
@@ -319,17 +382,20 @@ export function startDatesForCalendarPointer(state, boundary, now = new Date()) 
       }
     }
 
+    const settings = scheduleSettings(category, now);
+    if (settings.empty) continue;
     let target = addDays(slotDate(category, slot, now), delta);
-    if (category.includeWeekends !== true) {
+    if (settings.week || !settings.includeWeekends) {
       // Shifting by calendar days changes which weekday a date falls on, and
-      // a schedule counted in working days then re-spaces around it - enough,
-      // sometimes, to pull the complex BEFORE the boundary onto today. Keep
-      // the boundary true: the next complex no later than the first weekday
-      // the previous one can still be in the past for.
-      target = skipWeekend(target);
+      // a schedule counted in working days (or on ticked weekdays) then
+      // re-spaces around it - enough, sometimes, to pull the complex BEFORE
+      // the boundary onto today. Keep the boundary true: the next complex no
+      // later than the first slot day the previous one can still be in the
+      // past for.
+      target = snap(settings, target);
       if (slot > 0) {
-        const lastPast = skipWeekendBack(addDays(today, -1));
-        const latest = addWorkingDays(lastPast, parseInterval(category.intervalDays));
+        const lastPast = snap(settings, addDays(today, -1), -1);
+        const latest = step(settings, lastPast, 1);
         if (target > latest) target = latest;
       }
     }

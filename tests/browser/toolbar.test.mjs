@@ -324,9 +324,10 @@ let wk = await weekends();
 check('5: the checkbox is in the toolbar', wk.found);
 check('5: styled like the view_options checkboxes', wk.inline && wk.sameBox, JSON.stringify(wk));
 check('5: centred in the toolbar row', wk.centred);
-// No end date: the rotation starts again from the first complex.
+// The selector carries «с интервалом» now, and there is no end date: the
+// rotation starts again from the first complex.
 check('5: the toolbar reads in the agreed order, with no end date',
-  wk.text === 'Расписание с с интервалом день, включая выходные', wk.text);
+  wk.text === 'Расписание с по дням недели с интервалом день включая выходные', wk.text);
 check('5: unchecked by default', wk.checked === false);
 check('5: and the schedule skips the weekend', wk.dates.join(',') === '3 сен,4 сен,7 сен',
   wk.dates.join(','));
@@ -338,10 +339,132 @@ wk = await weekends();
 check('5: ticking it includes weekends', wk.checked === true);
 check('5: the dates become consecutive', wk.dates.join(',') === '3 сен,4 сен,5 сен',
   wk.dates.join(','));
-check('5: and still no end date', !/ по /.test(wk.text), wk.text);
+check('5: and still no end date', !/ по \d/.test(wk.text), wk.text);
 check('5: the store has it',
   await page.evaluate(async () => (await import('/js/store.js')).activeCategory().includeWeekends === true));
 await shot('toolbar-weekends-on', '.schedule-toolbar');
+
+// ---------- 6. «по дням недели» / «с интервалом» ----------
+//
+// A new category's own default: by the days of the week, Monday to Friday.
+// Pinned to 1 сен 2026's year, so the default 3 сен start is still ahead.
+
+await page.goto(harness('seed=exercises&complexes=1,1,1,1&mode=week&today=09-01'), { waitUntil: 'networkidle2' });
+await page.waitForSelector('.complex');
+await new Promise((r) => setTimeout(r, 300));
+
+const bar = () => page.evaluate(() => {
+  const t = document.querySelector('.schedule-toolbar');
+  const r = (n) => n && n.getBoundingClientRect();
+  const sel = t.querySelector('.schedule-mode');
+  const date = t.querySelector('.input--date');
+  return {
+    order: [...t.children].map((n) => n.className.split(' ')[0] || n.tagName),
+    afterDate: !!date && date.nextElementSibling === sel,
+    modes: [...t.querySelectorAll('.schedule-mode__button')].map((b) => b.textContent),
+    active: [...t.querySelectorAll('.schedule-mode__button--active')].map((b) => b.textContent),
+    days: [...t.querySelectorAll('.schedule-toolbar__mode .checkbox-line')].map((l) =>
+      l.textContent + (l.querySelector('input').checked ? '+' : '-')),
+    interval: !!t.querySelector('.input--interval'),
+    unit: (t.querySelector('.input--interval + .toolbar-label') || {}).textContent,
+    selH: r(sel).height,
+    selTop: r(sel).top,
+    btnH: r(t.querySelector('.schedule-mode__button')).height,
+    modeTop: r(t.querySelector('.schedule-toolbar__mode')).top,
+    barH: r(t).height,
+    shell: getComputedStyle(sel).backgroundColor + ' ' + getComputedStyle(sel).borderTopColor
+      + ' ' + getComputedStyle(sel).borderTopLeftRadius,
+    activeLook: (() => {
+      const a = t.querySelector('.schedule-mode__button--active');
+      return a ? getComputedStyle(a).backgroundColor + ' ' + getComputedStyle(a).color : '';
+    })(),
+    categoryShell: (() => {
+      const c = document.querySelector('.header .category-list');
+      return getComputedStyle(c).backgroundColor + ' ' + getComputedStyle(c).borderTopColor
+        + ' ' + getComputedStyle(c).borderTopLeftRadius;
+    })(),
+    dates: [...document.querySelectorAll('.complex__date')].map((d) => d.textContent),
+  };
+});
+
+let b6 = await bar();
+check('6: THE SELECTOR COMES RIGHT AFTER THE DATE FIELD', b6.afterDate, b6.order.join(','));
+check('6: with its two options', b6.modes.join('|') === 'по дням недели|с интервалом', b6.modes.join('|'));
+check('6: A NEW CATEGORY IS BY THE DAYS OF THE WEEK', b6.active.join() === 'по дням недели', b6.active.join());
+check('6: SEVEN DAYS, MONDAY TO FRIDAY TICKED',
+  b6.days.join(',') === 'Пн+,Вт+,Ср+,Чт+,Пт+,Сб-,Вс-', b6.days.join(','));
+check('6: and no interval field in this mode', !b6.interval);
+check('6: it wears Category_list\'s shell', b6.shell === b6.categoryShell, b6.shell + ' vs ' + b6.categoryShell);
+check('6: and its white-when-active button', b6.activeLook === 'rgb(255, 255, 255) rgb(0, 0, 0)', b6.activeLook);
+check('6: 24px over all, buttons 22px inside its border', b6.selH === 24 && b6.btnH === 22,
+  b6.selH + '/' + b6.btnH);
+check('6: ONE 24px ROW at this width', b6.barH === 24 && b6.modeTop === b6.selTop, JSON.stringify(b6));
+// 3 сен 2026 is a Thursday: Thu, Fri, then Mon, Tue.
+check('6: the complexes land on the ticked days', b6.dates.join(',') === '3 сен,4 сен,7 сен,8 сен',
+  b6.dates.join(','));
+check('6: the mode buttons are not category buttons',
+  (await page.$$('.schedule-toolbar .menu-button')).length === 0);
+await shot('toolbar-week', '.schedule-toolbar');
+
+// Unticking Thursday moves the schedule off it.
+const dayBox = (label) => page.evaluateHandle((label) => [...document.querySelectorAll('.schedule-toolbar__mode .checkbox-line')]
+  .find((l) => l.textContent === label), label);
+await (await dayBox('Чт')).click();
+await new Promise((r) => setTimeout(r, 200));
+b6 = await bar();
+check('6: UNTICKING A DAY TAKES IT OUT OF THE SCHEDULE',
+  b6.days[3] === 'Чт-' && b6.dates.join(',') === '4 сен,7 сен,8 сен,9 сен', b6.days.join(',') + ' / ' + b6.dates.join(','));
+check('6: the store has the ticked days in week order',
+  JSON.stringify(await page.evaluate(async () => (await import('/js/store.js')).activeCategory().weekDays)) === '[1,2,3,5]');
+await (await dayBox('Чт')).click();
+await new Promise((r) => setTimeout(r, 200));
+
+// The other mode: the interval field, its unit, and the weekends checkbox
+// (ticked: the harness includes weekends unless &weekends=off).
+await page.click('.schedule-mode__button[data-mode="interval"]');
+await new Promise((r) => setTimeout(r, 200));
+b6 = await bar();
+check('6: «с интервалом» becomes the active option', b6.active.join() === 'с интервалом', b6.active.join());
+check('6: AND THE INTERVAL FIELD, ITS UNIT AND THE WEEKENDS CHECKBOX COME BACK',
+  b6.interval && b6.unit === 'день' && b6.days.join(',') === 'включая выходные+', JSON.stringify(b6));
+check('6: the store has the mode',
+  await page.evaluate(async () => (await import('/js/store.js')).activeCategory().scheduleMode === 'interval'));
+await shot('toolbar-interval', '.schedule-toolbar');
+
+const unitFor = async (digits) => {
+  await page.click('.input--interval');
+  await page.keyboard.type(digits);
+  await page.keyboard.press('Enter');
+  await new Promise((r) => setTimeout(r, 200));
+  return (await bar()).unit;
+};
+const units = [];
+for (const n of ['1', '2', '3', '4', '5', '11', '21', '22', '25']) units.push(n + ' ' + (await unitFor(n)));
+check('6: THE UNIT AGREES WITH THE NUMBER',
+  units.join(', ') === '1 день, 2 дня, 3 дня, 4 дня, 5 дней, 11 дней, 21 день, 22 дня, 25 дней', units.join(', '));
+await unitFor('1');
+
+// And back: the days are as they were left.
+await page.click('.schedule-mode__button[data-mode="week"]');
+await new Promise((r) => setTimeout(r, 200));
+b6 = await bar();
+check('6: switching back keeps the ticked days',
+  b6.days.join(',') === 'Пн+,Вт+,Ср+,Чт+,Пт+,Сб-,Вс-' && b6.dates.join(',') === '3 сен,4 сен,7 сен,8 сен',
+  b6.days.join(',') + ' / ' + b6.dates.join(','));
+
+// Too narrow for one row: the days wrap below the selector, as one group.
+await page.setViewport({ width: 960, height: 800, deviceScaleFactor: 2 });
+await new Promise((r) => setTimeout(r, 200));
+b6 = await bar();
+check('6: NARROW, THE DAYS WRAP BELOW THE SELECTOR rather than overflowing',
+  b6.modeTop >= b6.selTop + 24 && b6.days.length === 7, JSON.stringify({ sel: b6.selTop, mode: b6.modeTop }));
+check('6: and nothing sticks out of the column',
+  await page.evaluate(() => {
+    const col = document.querySelector('.column--schedule').getBoundingClientRect();
+    return [...document.querySelectorAll('.schedule-toolbar *')].every((n) => n.getBoundingClientRect().right <= col.right + 0.5);
+  }));
+await shot('toolbar-week-narrow', '.schedule-toolbar');
+await page.setViewport({ width: 1500, height: 800, deviceScaleFactor: 2 });
 
 check('no page errors', errs.length === 0, errs.join(' | '));
 

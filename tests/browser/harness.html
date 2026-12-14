@@ -58,6 +58,9 @@
     //   &today=MM-DD     pin today to that day of this year (see the script
     //                    above), e.g. 09-01 so the default 3 сен start is
     //                    still ahead and the list shows the first cycle
+    //   &mode=week       schedule by the days of the week (Mon-Fri), the app's
+    //                    default for a new category; without it every
+    //                    category is on «с интервалом», which the suites count
     //   &weekends=off    leave weekends out, as the app does by default; without
     //                    it every category includes them, so dates run on
     //                    calendar days the way the suites count them
@@ -252,6 +255,13 @@
       for (const id of getState().categoryOrder) {
         getState().categories[id].scheduleStartDate = start;
       }
+    }
+
+    // The suites count dates by the interval, so every category is on
+    // «с интервалом» unless &mode=week asks for the app's own default for a
+    // new category (Monday to Friday).
+    for (const id of getState().categoryOrder) {
+      getState().categories[id].scheduleMode = params.get('mode') === 'week' ? 'week' : 'interval';
     }
 
     // The suites count dates in calendar days, so every category includes
